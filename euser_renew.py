@@ -36,6 +36,33 @@ from dotenv import load_dotenv
 if os.path.exists('dev.env'):
     load_dotenv('dev.env')
 
+
+def _setup_ca_bundle() -> None:
+    """EUserv 服务器只发送叶子证书，缺少 Let's Encrypt 中间证书 (YR2 / Root YR)，
+    Python requests 无法自动补链，会报 CERTIFICATE_VERIFY_FAILED。
+    这里把仓库里的中间证书追加到 certifi 根证书后生成新的 CA 包，并让 requests 全局使用。"""
+    if os.environ.get('REQUESTS_CA_BUNDLE'):
+        return
+    extra = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'certs', 'euserv_extra_ca.pem')
+    if not os.path.exists(extra):
+        return
+    try:
+        import certifi
+        import tempfile
+        with open(certifi.where(), 'rb') as f:
+            base = f.read()
+        with open(extra, 'rb') as f:
+            add_pem = f.read()
+        fd, bundle = tempfile.mkstemp(prefix='ca_bundle_', suffix='.pem')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(base + b'\n' + add_pem)
+        os.environ['REQUESTS_CA_BUNDLE'] = bundle
+    except Exception as e:  # 不影响主流程
+        print(f"CA 包设置失败，使用默认证书: {e}")
+
+
+_setup_ca_bundle()
+
 # 配置日志
 logging.basicConfig(
     level=logging.INFO,
